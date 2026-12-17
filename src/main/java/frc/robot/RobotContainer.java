@@ -1,6 +1,3 @@
-// Copyright (c) FIRST and other WPILib contributors.
-// Open Source Software; you can modify and/or share it under the terms of
-// the WPILib BSD license file in the root directory of this project.
 
 package frc.robot;
 
@@ -13,85 +10,197 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
-import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
-import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Direction;
 
 import frc.robot.generated.TunerConstants;
 import frc.robot.subsystems.CommandSwerveDrivetrain;
+import frc.robot.subsystems.Feeder;
+import frc.robot.subsystems.Floor;
+import frc.robot.subsystems.Hanger;
+import frc.robot.subsystems.Intake;
+import frc.robot.subsystems.Shooter;
 
 public class RobotContainer {
-    private double MaxSpeed = 1.0 * TunerConstants.kSpeedAt12Volts.in(MetersPerSecond); // kSpeedAt12Volts desired top speed
-    private double MaxAngularRate = RotationsPerSecond.of(0.75).in(RadiansPerSecond); // 3/4 of a rotation per second max angular velocity
 
-    /* Setting up bindings for necessary control of the swerve drive platform */
-    private final SwerveRequest.FieldCentric drive = new SwerveRequest.FieldCentric()
-            .withDeadband(MaxSpeed * 0.1).withRotationalDeadband(MaxAngularRate * 0.1) // Add a 10% deadband
-            .withDriveRequestType(DriveRequestType.OpenLoopVoltage); // Use open-loop control for drive motors
-    private final SwerveRequest.SwerveDriveBrake brake = new SwerveRequest.SwerveDriveBrake();
-    private final SwerveRequest.PointWheelsAt point = new SwerveRequest.PointWheelsAt();
+    // =====================================
+    // DRIVETRAIN SETTINGS
+    // =====================================
+
+    private final double MaxSpeed =
+        1.0 * TunerConstants.kSpeedAt12Volts.in(MetersPerSecond);
+
+    private final double MaxAngularRate =
+        RotationsPerSecond.of(0.75).in(RadiansPerSecond);
+
+    private final SwerveRequest.FieldCentric drive =
+        new SwerveRequest.FieldCentric()
+            .withDeadband(MaxSpeed * 0.1)
+            .withRotationalDeadband(MaxAngularRate * 0.1)
+            .withDriveRequestType(DriveRequestType.OpenLoopVoltage);
 
     private final Telemetry logger = new Telemetry(MaxSpeed);
 
-    private final CommandXboxController joystick = new CommandXboxController(0);
+    // =====================================
+    // CONTROLLER
+    // =====================================
 
-    public final CommandSwerveDrivetrain drivetrain = TunerConstants.createDrivetrain();
+    private final CommandXboxController driverController =
+        new CommandXboxController(0);
+
+    // =====================================
+    // SUBSYSTEMS
+    // =====================================
+
+    public final CommandSwerveDrivetrain drivetrain =
+        TunerConstants.createDrivetrain();
+
+    private final Intake intake = new Intake();
+    private final Feeder feeder = new Feeder();
+    private final Shooter shooter = new Shooter();
+    private final Floor floor = new Floor();
+    private final Hanger hanger = new Hanger();
+
+    // =====================================
+    // CONSTRUCTOR
+    // =====================================
 
     public RobotContainer() {
-        configureBindings();
+        configureButtonBindings();
     }
 
-    private void configureBindings() {
-        // Note that X is defined as forward according to WPILib convention,
-        // and Y is defined as to the left according to WPILib convention.
+    // =====================================
+    // BUTTON BINDINGS
+    // =====================================
+
+    private void configureButtonBindings() {
+
+        // -------------------------------------
+        // DRIVETRAIN
+        // -------------------------------------
+
         drivetrain.setDefaultCommand(
-            // Drivetrain will execute this command periodically
             drivetrain.applyRequest(() ->
-                drive.withVelocityX(-joystick.getLeftY() * MaxSpeed) // Drive forward with negative Y (forward)
-                    .withVelocityY(-joystick.getLeftX() * MaxSpeed) // Drive left with negative X (left)
-                    .withRotationalRate(-joystick.getRightX() * MaxAngularRate) // Drive counterclockwise with negative X (left)
+                drive
+                    .withVelocityX(-driverController.getLeftY() * MaxSpeed)
+                    .withVelocityY(-driverController.getLeftX() * MaxSpeed)
+                    .withRotationalRate(
+                        -driverController.getRightX() * MaxAngularRate
+                    )
             )
         );
 
-        // Idle while the robot is disabled. This ensures the configured
-        // neutral mode is applied to the drive motors while disabled.
-        final var idle = new SwerveRequest.Idle();
-        RobotModeTriggers.disabled().whileTrue(
-            drivetrain.applyRequest(() -> idle).ignoringDisable(true)
+        // Left bumper: Reset field-centric heading
+        driverController.leftBumper().onTrue(
+            drivetrain.runOnce(drivetrain::seedFieldCentric)
         );
 
-        /*joystick.a().whileTrue(drivetrain.applyRequest(() -> brake));
-        joystick.b().whileTrue(drivetrain.applyRequest(() ->
-            point.withModuleDirection(new Rotation2d(-joystick.getLeftY(), -joystick.getLeftX()))
-        ));
+        // -------------------------------------
+        // INTAKE
+        // -------------------------------------
 
-        // Run SysId routines when holding back/start and X/Y.
-        // Note that each routine should be run exactly once in a single log.
-        joystick.back().and(joystick.y()).whileTrue(drivetrain.sysIdDynamic(Direction.kForward));
-        joystick.back().and(joystick.x()).whileTrue(drivetrain.sysIdDynamic(Direction.kReverse));
-        joystick.start().and(joystick.y()).whileTrue(drivetrain.sysIdQuasistatic(Direction.kForward));
-        joystick.start().and(joystick.x()).whileTrue(drivetrain.sysIdQuasistatic(Direction.kReverse));
-        */
-        // Reset the field-centric heading on left bumper press.
-        joystick.leftBumper().onTrue(drivetrain.runOnce(drivetrain::seedFieldCentric));
+        // Right trigger: Run intake rollers at 80%
+        driverController.rightTrigger()
+            .whileTrue(
+                Commands.run(
+                    () -> intake.setRollers(0.8),
+                    intake
+                )
+            )
+            .onFalse(
+                Commands.runOnce(
+                    intake::stop,
+                    intake
+                )
+            );
+
+        // -------------------------------------
+        // SHOOTER
+        // -------------------------------------
+
+        // Left trigger: Run shooter at 85%
+        driverController.leftTrigger()
+            .whileTrue(
+                Commands.run(
+                    () -> shooter.setSpeed(0.85),
+                    shooter
+                )
+            )
+            .onFalse(
+                Commands.runOnce(
+                    shooter::stop,
+                    shooter
+                )
+            );
+
+        // -------------------------------------
+        // FEEDER
+        // -------------------------------------
+
+        // A button: Run feeder at 70%
+        driverController.a()
+            .whileTrue(
+                Commands.run(
+                    () -> feeder.runFeeder(0.7),
+                    feeder
+                )
+            )
+            .onFalse(
+                Commands.runOnce(
+                    feeder::stop,
+                    feeder
+                )
+            );
+
+        // -------------------------------------
+        // FLOOR INTAKE
+        // -------------------------------------
+
+        // X button: Run floor intake while held
+        driverController.x().whileTrue(
+            floor.feedCommand()
+        );
+
+        // -------------------------------------
+        // HANGER
+        // -------------------------------------
+
+        // D-pad UP: Extend hanger to hopper position
+        driverController.povUp().onTrue(
+            hanger.positionCommand(Hanger.Position.EXTEND_HOPPER)
+        );
+
+        // D-pad DOWN: Return hanger to home position
+        driverController.povDown().onTrue(
+            hanger.positionCommand(Hanger.Position.HOMED)
+        );
+
+        // -------------------------------------
+        // TELEMETRY
+        // -------------------------------------
 
         drivetrain.registerTelemetry(logger::telemeterize);
     }
 
+    // =====================================
+    // AUTONOMOUS
+    // =====================================
+
     public Command getAutonomousCommand() {
-        // Simple drive forward auton
+
         final var idle = new SwerveRequest.Idle();
+
         return Commands.sequence(
-            // Reset our field centric heading to match the robot
-            // facing away from our alliance station wall (0 deg).
-            drivetrain.runOnce(() -> drivetrain.seedFieldCentric(Rotation2d.kZero)),
-            // Then slowly drive forward (away from us) for 5 seconds.
+
+            drivetrain.runOnce(() ->
+                drivetrain.seedFieldCentric(Rotation2d.kZero)
+            ),
+
             drivetrain.applyRequest(() ->
-                drive.withVelocityX(0.5)
+                drive
+                    .withVelocityX(0.5)
                     .withVelocityY(0)
                     .withRotationalRate(0)
-            )
-            .withTimeout(5.0),
-            // Finally idle for the rest of auton
+            ).withTimeout(5.0),
+
             drivetrain.applyRequest(() -> idle)
         );
     }
